@@ -22,7 +22,8 @@ Ubuntu 22.04 / ROS 2 Humble / Gazebo Harmonic。车辆沿固定闭环低速行�
 ## 快速运行
 
 ```bash
-cd /home/yaoh/BajaSimTest/baja_perception_sim
+git clone https://github.com/Yhang07dot/BajaSimTest.git
+cd BajaSimTest
 ./build.sh
 ./run.sh
 ```
@@ -38,6 +39,7 @@ cd /home/yaoh/BajaSimTest/baja_perception_sim
 ./run.sh --headless                  # 无 GUI，仍计算传感器
 ./run.sh --seed 7 --obstacles 40      # 改变随机布局
 ./run.sh --example                   # 启动最小算法接入示例
+./run.sh --algorithm baja_lidar_baseline  # 前向点云几何障碍检测
 ./run.sh --no-rviz                   # 只开 Gazebo
 ./run.sh --rviz-mode debug           # 只开无真值的调试 RViz
 ./run.sh --rviz-mode evaluation      # 只开真值对照与评分 RViz
@@ -47,6 +49,8 @@ cd /home/yaoh/BajaSimTest/baja_perception_sim
 ```
 
 `--example` 是 `--algorithm baja_algorithm_template` 的快捷方式，共用一个模板实现。它只演示订阅点云和发布合法空结果，不包含识别算法。出现目标时示例召回率为0；实际算法接入时不要同时启动它，避免同话题多个发布者。
+
+雷达基线使用采集时刻的传感器外参，将高于标称平地的点按俯视网格聚类，输出 unknown_obstacle 三维框及空边线结果。分数表示回波数量支持程度。它依赖平地假设，起伏路面和边界锥桶可能引起误检，远处稀疏目标可能漏检。用下面的评分入口观察检出、误检和漏检。
 
 第二个终端：
 
@@ -81,6 +85,23 @@ src/algorithms/
 放入包后执行 `./build.sh`，再运行 `./run.sh --algorithm <包名>`。自有包需安装 `launch/perception.launch.py`；可用模板替换，也可在另一个终端独立启动已有算法。
 
 完整说明见 [算法目录说明](src/algorithms/README.md) 和 [输入输出约定](docs/interfaces.md)。模板与 `--example` 均只演示消息，尚不包含识别模型，二者不能同时启动。
+
+### 点云局部建图
+
+在仿真运行时，在同一 ROS domain 的第二个终端运行：
+
+```bash
+source install/setup.bash
+python3 scripts/local_lidar_mapping.py --seconds 18 --output generated/local_map.npz
+```
+
+脚本仅订阅雷达点云，以首帧为原点，将高于标称地面的回波投影到水平面，通过点到地图的 ICP 匹配同时估计车辆位姿并更新地图。输出包含米制地图点 `landmarks_xy`、轨迹 `trajectory_txyyaw`（仿真秒、x、y、弧度航向）和拒绝帧数。适合短程平面建图实验；尚无全局回环优化。
+
+在 WSL 2 上若 Gazebo 的传感器渲染线程在 libd3d12core.so 崩溃，可对该次启动使用软件渲染：
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe ./run.sh --headless --algorithm baja_lidar_baseline
+```
 
 ## 默认场景
 
