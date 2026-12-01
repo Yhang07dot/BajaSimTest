@@ -86,6 +86,23 @@ src/algorithms/
 
 完整说明见 [算法目录说明](src/algorithms/README.md) 和 [输入输出约定](docs/interfaces.md)。模板与 `--example` 均只演示消息，尚不包含识别模型，二者不能同时启动。
 
+### 点云局部建图
+
+在仿真运行时，在同一 ROS domain 的第二个终端运行：
+
+```bash
+source install/setup.bash
+python3 scripts/local_lidar_mapping.py --seconds 18 --output generated/local_map.npz
+```
+
+脚本仅订阅雷达点云，以首帧为原点，将高于标称地面的回波投影到水平面，通过点到地图的 ICP 匹配同时估计车辆位姿并更新地图。输出包含米制地图点 `landmarks_xy`、轨迹 `trajectory_txyyaw`（仿真秒、x、y、弧度航向）和拒绝帧数。适合短程平面建图实验；尚无全局回环优化。
+
+在 WSL 2 上若 Gazebo 的传感器渲染线程在 libd3d12core.so 崩溃，可对该次启动使用软件渲染：
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe ./run.sh --headless --algorithm baja_lidar_baseline
+```
+
 ## 默认场景
 
 配置文件：[scenario.yaml](src/baja_perception_sim/config/scenario.yaml)。
