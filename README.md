@@ -22,7 +22,8 @@ Ubuntu 22.04 / ROS 2 Humble / Gazebo Harmonic。车辆沿固定闭环低速行�
 ## 快速运行
 
 ```bash
-cd /home/yaoh/BajaSimTest/baja_perception_sim
+git clone https://github.com/Yhang07dot/BajaSimTest.git
+cd BajaSimTest
 ./build.sh
 ./run.sh
 ```
@@ -38,6 +39,7 @@ cd /home/yaoh/BajaSimTest/baja_perception_sim
 ./run.sh --headless                  # 无 GUI，仍计算传感器
 ./run.sh --seed 7 --obstacles 40      # 改变随机布局
 ./run.sh --example                   # 启动最小算法接入示例
+./run.sh --algorithm baja_lidar_baseline  # 前向点云几何障碍检测
 ./run.sh --no-rviz                   # 只开 Gazebo
 ./run.sh --rviz-mode debug           # 只开无真值的调试 RViz
 ./run.sh --rviz-mode evaluation      # 只开真值对照与评分 RViz
@@ -47,6 +49,8 @@ cd /home/yaoh/BajaSimTest/baja_perception_sim
 ```
 
 `--example` 是 `--algorithm baja_algorithm_template` 的快捷方式，共用一个模板实现。它只演示订阅点云和发布合法空结果，不包含识别算法。出现目标时示例召回率为0；实际算法接入时不要同时启动它，避免同话题多个发布者。
+
+雷达基线使用采集时刻的传感器外参，将高于标称平地的点按俯视网格聚类，输出 unknown_obstacle 三维框及空边线结果。分数表示回波数量支持程度。它依赖平地假设，起伏路面和边界锥桶可能引起误检，远处稀疏目标可能漏检。用下面的评分入口观察检出、误检和漏检。
 
 第二个终端：
 
