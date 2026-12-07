@@ -22,7 +22,8 @@ Ubuntu 22.04 / ROS 2 Humble / Gazebo Harmonic。车辆沿固定闭环低速行�
 ## 快速运行
 
 ```bash
-cd /home/yaoh/BajaSimTest/baja_perception_sim
+git clone https://github.com/Yhang07dot/BajaSimTest.git
+cd BajaSimTest
 ./build.sh
 ./run.sh
 ```
@@ -65,6 +66,14 @@ ros2 topic echo /evaluation/summary
 两个RViz现在默认启用 **Move Camera＋Orbit**：在右侧三维区域左键拖动旋转，中键/Shift＋左键平移，滚轮缩放。Views中有 `Reset view` 初始视角。旧窗口需要重新加载配置或重启。详见 [车速与视角操作](docs/controls.md)。
 
 ## 算法放在哪里
+
+独立SLAM示范：`./run_slam.sh`启动雷达＋轮式里程计建图与地图窗口，详见[SLAM说明](docs/slam.md)。已完成单场景整圈建图和地图保存/加载；原定位存在漂移，可选AMCL在修正未知区域后的地图上完成整圈提示式定位，位置RMSE0.316米、末5秒0.074米，实验检查通过。AMCL仍需大致起点提示，多场景、无先验恢复、明确闭环事件和导航尚待验证。
+
+可选地面校平：`./run_slam.sh level_ground:=true`。单次同输入整圈比较的位置RMSE由0.599米降至0.176米；默认仍关闭，其他seed和坡面条件尚待验证。
+
+新增传感器几何基线 `baja_demo_perception`：点云地面估计、障碍物聚类和边界链提取。
+运行 `./run.sh --algorithm baja_demo_perception`，详见 [示范算法与验证限制](docs/demo_perception.md)。
+感知阶段47项测试、ROS构建和WSL2下默认seed的3m/s整圈运行检查通过；加入SLAM后当前全套54项测试通过，多seed短程检查也已完成。正式精度与其他seed整圈仍待验收，详见示范算法说明。
 
 放到 **`src/algorithms/`**。已经提供能构建、能由平台启动的 `baja_algorithm_template` 包，在 [node.py](src/algorithms/baja_algorithm_template/baja_algorithm_template/node.py) 的 `process_cloud()` 中替换空检测即可。
 
