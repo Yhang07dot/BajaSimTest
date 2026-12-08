@@ -88,9 +88,12 @@ src/algorithms/
     │   ├── camera_fusion.py          3D-2D 外参投影色彩采样 + 列扫描锥桶地面投影补全
     │   ├── boundary.py               左右道路边线锥桶链拟合与间隙分段
     │   ├── detector.py               边界带去误检 + 6类几何/颜色融合三维目标检测
-    │   ├── slam_2d.py                纯雷达 dt 尺度局部子图 ICP + SE(2) 回环检测与闭环
-    │   └── node.py                   ROS 2 节点（发布 /perception/objects_3d 与 /perception/road_boundaries）
-    └── launch/perception.launch.py
+    │   ├── slam_2d.py                纯雷达 dt 尺度局部子图 ICP + SE(2) Gauss-Newton PGO + 占据栅格
+    │   ├── slam_node.py              独立 2D SLAM 节点（发布 /map、/slam/odom、/slam/path）
+    │   └── node.py                   ROS 2 感知融合节点（发布 /perception/objects_3d 与 /perception/road_boundaries）
+    └── launch/
+        ├── perception.launch.py
+        └── slam.launch.py
 ```
 
 ## 算法实现与整圈仿真演示
@@ -98,7 +101,11 @@ src/algorithms/
 ### 运行整圈感知 + 2D SLAM 建图演示
 
 ```bash
+# 方式 1：启动独立 2D SLAM 节点（发布 nav_msgs/OccupancyGrid /map 与 /slam/path）
 source install/setup.bash
+ros2 launch baja_perception_fusion slam.launch.py
+
+# 方式 2：一键运行整圈（82s）感知 + PGO SLAM 建图并生成可视化报告
 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe python3 scripts/run_perception_slam_demo.py --speed 2 --sim-seconds 82 --seed 42
 ```
 
@@ -108,16 +115,16 @@ LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe python3 scripts/run_perception_s
 
 ![全圈感知定量评测与场景快照](docs/media/evaluation_overview.png)
 
-![全圈纯雷达 2D SLAM 建图与 SE(2) 回环闭环轨迹对比](docs/media/slam_full_lap.png)
+![全圈纯雷达 2D SLAM 占据栅格地图与 SE(2) PGO 回环闭环轨迹对比](docs/media/slam_full_lap.png)
 
 ### 本地实测成绩（WSL 2 / Ubuntu 22.04 / ROS 2 Humble / Gazebo Sim 8 / Mesa llvmpipe）
 
-| 验证工况 | 三维检出 F1 | 语义分类 F1 | 道路边线 F1 | 2D SLAM 闭环前 / 后 ATE RMSE | 非法消息 |
+| 验证工况 | 三维检出 F1 | 语义分类 F1 | 道路边线 F1 | 2D SLAM PGO 闭环前 / 后 ATE RMSE | 非法消息 |
 |---|---|---|---|---|---|
-| `seed=42`, `2.0 m/s`, `82s` 整圈 (`152.8m`) | **75.1** (`P=79.9%`, `R=70.8%`) | **48.8** (`红灯85.8` / `限速82.6` / `人66.2`) | **53.0** (`P=83.6%`, `平均误差 0.081m`) | `4.330 m` → **`2.304 m`** (回环成功 `inlier=99.3%`) | `0` |
-| `seed=7`, `2.0 m/s`, `50s` 跨种子验证 | **71.6** (`P=76.6%`, `R=67.3%`) | **49.5** (`红灯86.0` / `限速75.6` / `人62.4`) | **53.4** (`P=86.4%`, `平均误差 0.078m`) | `3.330 m` (未满整圈，`0` 拒绝帧) | `0` |
+| `seed=42`, `2.0 m/s`, `82s` 整圈 (`152.8m`) | **69.1** (`P=82.2%`, `validate_live: 72.1 / P=85.5%`) | **52.8** (`validate_live: 54.9`, `barrel 53.6` / `人 67.8`) | **54.6** (`validate_live: 59.3`, `误差 0.099m`) | `2.726 m` → **`1.671 m`** (`5` 条回环边 `inlier=100%`) | `0` |
+| `seed=7`, `2.0 m/s`, `50s` 跨种子验证 | **68.2** (`P=77.9%`, `R=60.7%`) | **53.7** (`红灯82.5` / `限速76.1` / `人66.0` / `barrel 52.3`) | **59.3** (`P=77.1%`, `误差 0.102m`) | `2.276 m` (未满整圈，`2` 拒绝帧) | `0` |
 
-> 单元测试：`./build.sh` 5 个包全部构建成功，`./test.sh` **30/30** 通过；`validate_live.py` 整圈 10 项直播检查全部通过。
+> 单元测试：`./build.sh` 5 个包全部构建成功，`./test.sh` **33/33** 通过；`validate_live.py` 整圈 10 项直播检查全部通过。
 
 放入包后执行 `./build.sh`，再运行 `./run.sh --algorithm <包名>`。自有包需安装 `launch/perception.launch.py`；可用模板替换，也可在另一个终端独立启动已有算法。
 

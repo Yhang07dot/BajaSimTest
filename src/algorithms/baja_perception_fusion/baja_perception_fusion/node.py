@@ -1,9 +1,12 @@
 """ROS 2 perception node: LiDAR + front-camera fusion for 3D objects & road boundaries."""
 from collections import deque
 from copy import deepcopy
+import threading
 
 import numpy as np
 import rclpy
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
@@ -31,11 +34,15 @@ class PerceptionFusionNode(Node):
         self.objects_pub = self.create_publisher(Detection3DArray, '/perception/objects_3d', 10)
         self.boundaries_pub = self.create_publisher(RoadBoundaryArray, '/perception/road_boundaries', 10)
 
-        self._img_buf = deque(maxlen=6)
+        self._img_buf = deque(maxlen=12)
+        self._img_lock = threading.Lock()
         self._cam_info = None
         self._K = None
         self._lidar_tf = None
         self._cam_tf = None
+
+        lidar_cb = MutuallyExclusiveCallbackGroup()
+        cam_cb = MutuallyExclusiveCallbackGroup()
 
         lidar_qos = QoSProfile(
             reliability=ReliabilityPolicy.BEST_EFFORT,
@@ -47,10 +54,16 @@ class PerceptionFusionNode(Node):
             history=HistoryPolicy.KEEP_LAST,
             depth=2,
         )
-        self.create_subscription(PointCloud2, '/sensors/lidar/points', self.on_cloud, lidar_qos)
-        self.create_subscription(Image, '/sensors/front_camera/image_raw', self.on_image, cam_qos)
-        self.create_subscription(CameraInfo, '/sensors/front_camera/camera_info', self.on_info,
-                                 qos_profile_sensor_data)
+        self.create_subscription(
+            PointCloud2, '/sensors/lidar/points', self.on_cloud, lidar_qos, callback_group=lidar_cb
+        )
+        self.create_subscription(
+            Image, '/sensors/front_camera/image_raw', self.on_image, cam_qos, callback_group=cam_cb
+        )
+        self.create_subscription(
+            CameraInfo, '/sensors/front_camera/camera_info', self.on_info,
+            qos_profile_sensor_data, callback_group=cam_cb
+        )
         self.get_logger().info('baja_perception_fusion ready (sensor inputs only, no ground truth).')
 
     def on_info(self, msg):
@@ -60,7 +73,8 @@ class PerceptionFusionNode(Node):
 
     def on_image(self, msg):
         stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
-        self._img_buf.append((stamp, msg))
+        with self._img_lock:
+            self._img_buf.append((stamp, msg))
 
     def _get_static_tf(self, target_frame, source_frame, stamp_msg):
         try:
@@ -82,18 +96,19 @@ class PerceptionFusionNode(Node):
                 return None
 
     def _closest_image(self, cloud_stamp_ns):
-        if not self._img_buf:
-            return None
-        best_dt = 150_000_000  # 150 ms max sync gap
-        best_msg = None
-        for st, msg in self._img_buf:
-            dt = abs(st - cloud_stamp_ns)
-            if dt < best_dt:
-                best_dt = dt
-                best_msg = msg
+        with self._img_lock:
+            if not self._img_buf:
+                return None, None
+            best_dt = 800_000_000  # 800 ms tolerance for llvmpipe 4Hz camera stream
+            best_msg = None
+            for st, msg in self._img_buf:
+                dt = abs(st - cloud_stamp_ns)
+                if dt < best_dt:
+                    best_dt = dt
+                    best_msg = msg
         if best_msg is None:
-            return None
-        return decode_image(best_msg)
+            return None, None
+        return decode_image(best_msg), best_dt * 1e-9
 
     def on_cloud(self, cloud):
         if self._lidar_tf is None:
@@ -117,6 +132,7 @@ class PerceptionFusionNode(Node):
         # Camera fusion setup (optional if camera not yet ready)
         color_fn = None
         rgb_img = None
+        cam_dt = None
         if self._K is not None and self._cam_info is not None:
             if self._cam_tf is None:
                 self._cam_tf = self._get_static_tf(
@@ -124,7 +140,7 @@ class PerceptionFusionNode(Node):
                 )
             if self._cam_tf is not None:
                 stamp_ns = cloud.header.stamp.sec * 1_000_000_000 + cloud.header.stamp.nanosec
-                rgb_img = self._closest_image(stamp_ns)
+                rgb_img, cam_dt = self._closest_image(stamp_ns)
                 if rgb_img is not None:
                     rot_cb, t_cb = self._cam_tf
                     color_fn = make_color_classifier(rgb_img, rot_cb, t_cb, self._K)
@@ -135,7 +151,7 @@ class PerceptionFusionNode(Node):
         ng_gz = ground_z[ng_mask]
 
         extra_cones = None
-        if rgb_img is not None and self._cam_tf is not None and self._K is not None:
+        if rgb_img is not None and cam_dt is not None and cam_dt <= 0.45 and self._cam_tf is not None and self._K is not None:
             rot_cb, t_cb = self._cam_tf
             extra_cones = extract_camera_boundary_cones(rgb_img, rot_cb, t_cb, self._K, plane_coeff)
 
@@ -171,10 +187,13 @@ class PerceptionFusionNode(Node):
 def main(args=None):
     rclpy.init(args=args)
     node = PerceptionFusionNode()
+    executor = MultiThreadedExecutor(num_threads=2)
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except KeyboardInterrupt:
         pass
     finally:
+        executor.shutdown()
         node.destroy_node()
         rclpy.try_shutdown()

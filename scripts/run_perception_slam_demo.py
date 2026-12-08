@@ -416,13 +416,13 @@ def _render_eval_overview(summary, best_frame, out_path, fonts):
     im.save(out_path, optimize=True)
 
 
-def _render_slam_plot(map_world, raw_world, closed_world, gt_poses, ate_errs, rmse_raw, rmse_closed, loop_info, out_path, fonts):
+def _render_slam_plot(map_world, raw_world, closed_world, gt_poses, ate_errs, rmse_raw, rmse_closed, loop_info, occ_grid_world, out_path, fonts):
     f_lg, f_sm = fonts
     W, H = 1200, 620
     im = PilImage.new('RGB', (W, H), (16, 20, 28))
     d = ImageDraw.Draw(im)
 
-    d.text((28, 20), "Full-Lap 2D LiDAR SLAM (Sensor-Only Scan-to-Submap ICP + Loop Closure)",
+    d.text((28, 20), "Full-Lap 2D LiDAR SLAM (Sensor-Only Scan-to-Submap ICP + SE(2) PGO + Occupancy Grid)",
            fill=(240, 246, 255), font=f_lg)
 
     # Left: 2D Map & Trajectory (720x520)
@@ -443,10 +443,22 @@ def _render_slam_plot(map_world, raw_world, closed_world, gt_poses, ate_errs, rm
     def to_px(x, y):
         return ox + (x - xmin) * scale, oy + (ymax - y) * scale
 
-    for x, y in map_world:
-        u, v = to_px(x, y)
-        if mx0 <= u < mx0 + mw and my0 <= v < my0 + mh:
-            d.point((u, v), fill=(95, 115, 145))
+    # Draw 2D Occupancy Grid cells (free corridor + occupied walls)
+    if occ_grid_world is not None:
+        free_xy, occ_xy = occ_grid_world
+        for x, y in free_xy:
+            u, v = to_px(x, y)
+            if mx0 + 2 <= u < mx0 + mw - 2 and my0 + 2 <= v < my0 + mh - 2:
+                d.rectangle([u - 1, v - 1, u + 1, v + 1], fill=(32, 42, 58))
+        for x, y in occ_xy:
+            u, v = to_px(x, y)
+            if mx0 + 2 <= u < mx0 + mw - 2 and my0 + 2 <= v < my0 + mh - 2:
+                d.rectangle([u - 1, v - 1, u + 1, v + 1], fill=(135, 165, 200))
+    else:
+        for x, y in map_world:
+            u, v = to_px(x, y)
+            if mx0 <= u < mx0 + mw and my0 <= v < my0 + mh:
+                d.point((u, v), fill=(95, 115, 145))
 
     d.line([to_px(r[1], r[2]) for r in gt[::4]], fill=(70, 225, 125), width=3)
     if len(raw_world):
@@ -592,9 +604,23 @@ def main():
         best_fr = max(node.frames, key=lambda fr: len(fr['preds']))
         if summary:
             _render_eval_overview(summary, best_fr, media_dir / 'evaluation_overview.png', fonts)
+
+        occ_grid_world = None
+        grid, (gx0, gy0), gres = node.slam.build_occupancy_grid(resolution=0.25)
+        if grid.size and len(node.gt_poses):
+            gt0 = node.gt_poses[0]
+            c, s = math.cos(gt0[3]), math.sin(gt0[3])
+            R = np.array([[c, -s], [s, c]], dtype=np.float64)
+            t0 = np.array([gt0[1], gt0[2]])
+            fy, fx = np.nonzero(grid == 0)
+            oy_i, ox_i = np.nonzero(grid == 100)
+            free_l = np.column_stack([gx0 + (fx + 0.5) * gres, gy0 + (fy + 0.5) * gres])[::2]
+            occ_l = np.column_stack([gx0 + (ox_i + 0.5) * gres, gy0 + (oy_i + 0.5) * gres])
+            occ_grid_world = (free_l @ R.T + t0, occ_l @ R.T + t0)
+
         _render_slam_plot(
             map_world, raw_world, closed_world, node.gt_poses,
-            errs_closed, rmse_raw, rmse_closed, node.slam.loop_info,
+            errs_closed, rmse_raw, rmse_closed, node.slam.loop_info, occ_grid_world,
             media_dir / 'slam_full_lap.png', fonts,
         )
 

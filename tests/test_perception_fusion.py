@@ -11,7 +11,7 @@ from baja_perception_fusion.ground import estimate_ground
 from baja_perception_fusion.camera_fusion import extract_camera_boundary_cones
 from baja_perception_fusion.boundary import extract_boundaries
 from baja_perception_fusion.detector import detect_objects
-from baja_perception_fusion.slam_2d import Slam2D
+from baja_perception_fusion.slam_2d import Slam2D, optimize_pose_graph
 
 
 def test_ground_estimation_uneven_terrain():
@@ -166,3 +166,54 @@ def test_sparse_tall_fixture_with_color_augmentation():
     dets = detect_objects(pts, dz, gz, [], color_fn=fake_cam)
     assert len(dets) == 1
     assert dets[0]['class_id'] == 'speed_limit_20'
+
+
+def test_pose_graph_optimization_reduces_loop_error():
+    # Build a 4-node square loop with accumulated drift on node 3, plus a loop edge 0->3
+    poses = np.array([
+        [0.0, 0.0, 0.0],
+        [10.0, 0.2, 0.04],
+        [9.8, 10.4, math.pi / 2 + 0.08],
+        [-0.4, 10.6, math.pi + 0.12],
+    ], dtype=np.float64)
+    odom_edges = [
+        (0, 1, 10.0, 0.0, 0.0, 10.0, 25.0),
+        (1, 2, 10.0, 0.0, math.pi / 2, 10.0, 25.0),
+        (2, 3, 10.0, 0.0, math.pi / 2, 10.0, 25.0),
+    ]
+    # True loop closure says node 3 is at (0, 10, pi) relative to node 0
+    loop_edges = [(0, 3, 0.0, 10.0, math.pi, 100.0, 200.0)]
+    opt = optimize_pose_graph(poses, odom_edges, loop_edges, iterations=12)
+    err_before = math.hypot(poses[3, 0] - 0.0, poses[3, 1] - 10.0)
+    err_after = math.hypot(opt[3, 0] - 0.0, opt[3, 1] - 10.0)
+    assert err_after < 0.35 * err_before
+
+
+def test_occupancy_grid_values_and_shape():
+    slam = Slam2D()
+    pts = np.array([[8.0 + 0.3 * i, 5.0, 0.3] for i in range(12)] +
+                   [[8.0 + 0.3 * i, -5.0, 0.3] for i in range(12)], dtype=np.float64)
+    dz = np.full(len(pts), 0.7)
+    assert slam.step(0.1, pts, dz)
+    grid, origin, res = slam.build_occupancy_grid(resolution=0.25)
+    assert grid.ndim == 2 and grid.dtype == np.int8
+    vals = set(np.unique(grid).tolist())
+    assert vals.issubset({-1, 0, 100})
+    assert 100 in vals and 0 in vals
+
+
+def test_opposite_boundary_completion():
+    # Left boundary from x=3..24, right boundary only x=3..11 -> right should extend cleanly
+    pts_list = []
+    for x in np.arange(3.0, 24.1, 0.8):
+        pts_list.append([x, 6.0, -0.25])
+        pts_list.append([x + 0.04, 6.0, -0.20])
+    for x in np.arange(3.0, 11.1, 0.8):
+        pts_list.append([x, -6.0, -0.25])
+        pts_list.append([x + 0.04, -6.0, -0.20])
+    pts = np.array(pts_list, dtype=np.float64)
+    gz = np.full(len(pts), -0.457)
+    dz = pts[:, 2] - gz
+    bnds, _ = extract_boundaries(pts, dz, gz)
+    right_max_x = max(float(b['points'][:, 0].max()) for b in bnds if b['side'] == 2)
+    assert right_max_x >= 20.0

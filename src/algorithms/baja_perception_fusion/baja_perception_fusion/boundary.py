@@ -270,6 +270,71 @@ def extract_boundaries(ng_pts, dz, ground_z, color_fn=None, extra_cones=None):
                 'confidence': conf,
                 'points': seg,
             })
-            polylines_xy.append(seg[:, :2])
 
+    _complete_opposite_boundary(boundaries)
+    polylines_xy = [b['points'][:, :2] for b in boundaries]
     return boundaries, polylines_xy
+
+
+def _complete_opposite_boundary(boundaries):
+    """Extend a shorter boundary side using the parallel corridor width of the longer side."""
+    left_pts = [b['points'] for b in boundaries if b['side'] == 1]
+    right_pts = [b['points'] for b in boundaries if b['side'] == 2]
+    if not left_pts or not right_pts:
+        return
+
+    l_all = np.vstack(left_pts)
+    r_all = np.vstack(right_pts)
+    l_max_x = float(l_all[:, 0].max())
+    r_max_x = float(r_all[:, 0].max())
+    if abs(l_max_x - r_max_x) < 3.0:
+        return
+
+    # Estimate road width from overlapping near/mid region (x in [3, 14])
+    l_near = l_all[(l_all[:, 0] >= 3.0) & (l_all[:, 0] <= 14.0)]
+    r_near = r_all[(r_all[:, 0] >= 3.0) & (r_all[:, 0] <= 14.0)]
+    if len(l_near) < 2 or len(r_near) < 2:
+        return
+
+    tree_r = cKDTree(r_near[:, :2])
+    dists, _ = tree_r.query(l_near[:, :2])
+    width = float(np.median(dists))
+    if not (9.5 <= width <= 14.5):
+        return
+    width = float(np.clip(width, 10.5, 13.5))
+
+    if l_max_x > r_max_x:
+        src_segs, dst_all, dst_side, dst_max_x, sign = left_pts, r_all, 2, r_max_x, -1.0
+    else:
+        src_segs, dst_all, dst_side, dst_max_x, sign = right_pts, l_all, 1, l_max_x, 1.0
+
+    dst_tree = cKDTree(dst_all[:, :2])
+    # Project points from the longest segment beyond dst_max_x
+    longest = max(src_segs, key=lambda s: float(s[:, 0].max()))
+    if len(longest) < 2:
+        return
+
+    proj_pts = []
+    for i in range(len(longest)):
+        p = longest[i]
+        if p[0] <= dst_max_x + 0.4 or p[0] > 29.5:
+            continue
+        p_prev = longest[max(i - 1, 0)]
+        p_next = longest[min(i + 1, len(longest) - 1)]
+        tang = p_next[:2] - p_prev[:2]
+        nrm = float(np.hypot(tang[0], tang[1]))
+        if nrm < 1e-6:
+            continue
+        # Leftward unit normal of forward tangent: (-ty, tx)
+        left_norm = np.array([-tang[1] / nrm, tang[0] / nrm], dtype=np.float64)
+        cand_xy = p[:2] + sign * width * left_norm
+        d_exist, _ = dst_tree.query(cand_xy)
+        if d_exist >= 2.5 and cand_xy[0] >= 2.0 and np.hypot(cand_xy[0], cand_xy[1]) <= 30.0:
+            proj_pts.append([cand_xy[0], cand_xy[1], p[2]])
+
+    if len(proj_pts) >= 2:
+        boundaries.append({
+            'side': dst_side,
+            'confidence': 0.65,
+            'points': np.array(proj_pts, dtype=np.float64),
+        })

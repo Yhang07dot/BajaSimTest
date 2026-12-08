@@ -21,6 +21,7 @@ setup(
     entry_points={
         'console_scripts': [
             'perception = baja_perception_fusion.node:main',
+            'slam_2d = baja_perception_fusion.slam_node:main',
         ],
     },
 )

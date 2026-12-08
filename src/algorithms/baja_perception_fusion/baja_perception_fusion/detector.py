@@ -69,18 +69,18 @@ def _classify_cluster(dx, dy, h_above, top_dz, n_pts, pts_cluster, dz_cluster, c
         orange = st['orange']
         brown = st['brown']
         mean_r = st.get('mean_r', 120.0)
-        if green >= 0.12 and green > orange and green > brown:
+        if green >= 0.10 and green > orange and green > brown:
             return 'barrel', float(min(0.96, 0.65 + 0.02 * n_pts))
-        if h_above <= 0.54 and max_xy <= 0.44 and orange >= 0.12 and mean_r >= 130.0:
+        if h_above <= 0.54 and max_xy <= 0.44 and orange >= 0.10 and mean_r >= 130.0:
             return 'cone', float(min(0.96, 0.65 + 0.02 * n_pts))
-        if brown >= 0.12 and (max_xy >= 0.36 or h_above >= 0.48 or mean_r < 145.0):
+        if brown >= 0.10 and (max_xy >= 0.36 or h_above >= 0.48 or mean_r < 145.0):
             return 'box', float(min(0.95, 0.62 + 0.02 * n_pts))
 
     # Pure geometry fallback (outside camera FOV or sparse returns)
     if h_above <= 0.54 and max_xy <= 0.40:
         return 'cone', float(min(0.88, 0.48 + 0.03 * n_pts))
-    if 0.58 <= h_above <= 1.04 and max_xy <= 0.68 and min_xy >= 0.18:
-        if max_xy / max(min_xy, 0.18) <= 1.65:
+    if 0.58 <= h_above <= 1.00 and 0.30 <= max_xy <= 0.64 and min_xy >= 0.18:
+        if max_xy / max(min_xy, 0.22) <= 1.45:
             return 'barrel', float(min(0.85, 0.45 + 0.02 * n_pts))
     return 'box', float(min(0.85, 0.45 + 0.02 * n_pts))
 
