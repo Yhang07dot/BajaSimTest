@@ -1,0 +1,35 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Fixed Frame: slam_map
+    Background Color: 45; 45; 45
+  Displays:
+    - Class: rviz_default_plugins/Map
+      Name: Sensor-derived SLAM map
+      Enabled: true
+      Topic:
+        Value: /slam/map
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/LaserScan
+      Name: Projected lidar returns
+      Enabled: true
+      Topic:
+        Value: /slam/scan
+        Reliability Policy: Best Effort
+      Size (Pixels): 2
+      Color: 255; 180; 0
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Scale: 12
+      X: 10
+      Y: 10
+Window Geometry:
+  Width: 1000
+  Height: 750

@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>baja_demo_perception</name><version>0.1.0</version>
+  <description>Sensor-only geometric obstacle and boundary baseline.</description>
+  <maintainer email="maintainer@example.com">Baja algorithm team</maintainer><license>MIT</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <depend>rclpy</depend><depend>sensor_msgs</depend><depend>geometry_msgs</depend>
+  <depend>vision_msgs</depend><depend>tf2_ros</depend><depend>baja_sim_interfaces</depend>
+  <exec_depend>python3-numpy</exec_depend><exec_depend>python3-scipy</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

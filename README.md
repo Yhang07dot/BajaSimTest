@@ -22,7 +22,8 @@ Ubuntu 22.04 / ROS 2 Humble / Gazebo Harmonic。车辆沿固定闭环低速行�
 ## 快速运行
 
 ```bash
-cd /home/yaoh/BajaSimTest/baja_perception_sim
+git clone https://github.com/Yhang07dot/BajaSimTest.git
+cd BajaSimTest
 ./build.sh
 ./run.sh
 ```
@@ -64,7 +65,53 @@ ros2 topic echo /evaluation/summary
 
 两个RViz现在默认启用 **Move Camera＋Orbit**：在右侧三维区域左键拖动旋转，中键/Shift＋左键平移，滚轮缩放。Views中有 `Reset view` 初始视角。旧窗口需要重新加载配置或重启。详见 [车速与视角操作](docs/controls.md)。
 
+## 本分支演示效果
+
+下面是2026-12-07本地实际仿真的相机预测、雷达建图及地图定位结果。相机框来自算法输出，不是真值框；绿色为已分类目标，黄色为未知目标，图中仍保留漏检和误报，置信分未作概率校准。
+
+```bash
+./build.sh
+./run.sh --algorithm baja_demo_perception
+# 单独运行雷达/轮式里程计建图；先关闭上一套仿真
+./run_slam.sh level_ground:=true
+```
+
+人形、桶与目标锥桶识别示例：
+
+![实际相机预测：人形、桶、锥桶及未知目标](docs/assets/demo/perception.jpg)
+
+<details>
+<summary>展开查看红灯、限速20牌、SLAM地图和定位轨迹</summary>
+
+亮红灯与暗色灯壳共同提供识别证据：
+
+![红灯识别示例](docs/assets/demo/traffic-light.jpg)
+
+红边标牌需要读出七段数字20，不能只凭红圈猜数字：
+
+![限速20牌识别示例](docs/assets/demo/traffic-sign.jpg)
+
+雷达/轮式里程计整圈建图，启用可选地面校平；灰色为未知区域：
+
+![校平雷达整圈占据地图](docs/assets/demo/slam-map.png)
+
+保存地图上的AMCL提示式定位。黑色真值轨迹仅供评估，算法不读取；复现需先按[SLAM说明](docs/slam.md)建图并保存地图。图中的0.5米虚线为实验检查值，不是组长规定的验收门槛：
+
+![AMCL整圈定位轨迹与误差](docs/assets/demo/localization.png)
+
+</details>
+
+最新版实时整圈为seed42、3m/s、60秒，最终599评分帧；检出F1 **74.51%**、综合语义F1 **53.61%**、边线F1 **55.83%**，运行检查通过，缺帧和非法消息统计均0。六类都有正确匹配，但小锥桶和交通设施仍有明显漏识别，边线覆盖率仅39.10%。81项测试、6包构建通过。这是可运行示范，不能把局部成功截图当作高可靠或多场景验收。完整实验及限制见[感知说明](docs/demo_perception.md)和[SLAM说明](docs/slam.md)。
+
 ## 算法放在哪里
+
+独立SLAM示范：`./run_slam.sh`启动雷达＋轮式里程计建图与地图窗口，详见[SLAM说明](docs/slam.md)。已完成单场景整圈建图和地图保存/加载；原定位存在漂移，可选AMCL在修正未知区域后的地图上完成整圈提示式定位，位置RMSE0.316米、末5秒0.074米，实验检查通过。AMCL仍需大致起点提示，多场景、无先验恢复、明确闭环事件和导航尚待验证。
+
+可选地面校平：`./run_slam.sh level_ground:=true`。单次同输入整圈比较的位置RMSE由0.599米降至0.176米；默认仍关闭，其他seed和坡面条件尚待验证。
+
+新增传感器几何基线 `baja_demo_perception`：点云地面估计、障碍物聚类和边界链提取。
+运行 `./run.sh --algorithm baja_demo_perception`，详见 [示范算法与验证限制](docs/demo_perception.md)。
+感知几何基线已完成ROS构建和WSL2下默认seed的3m/s整圈运行检查；后续加入SLAM及语义识别后，当前全套81项测试通过。分类结合相机颜色、雷达形状和观测道路边界，支持箱体、桶、目标锥桶和人形；有充分图像证据时另支持红灯、限速20牌，证据不足仍为未知。60秒路线120帧同输入配对中，综合语义F1由第一版38.08升至六类版56.25，部分精确率下降，详见[完整结果及限制](docs/demo_perception.md)。这仍含仿真材质/尺度先验，非通用视觉模型；正式精度与其他seed整圈待验收。
 
 放到 **`src/algorithms/`**。已经提供能构建、能由平台启动的 `baja_algorithm_template` 包，在 [node.py](src/algorithms/baja_algorithm_template/baja_algorithm_template/node.py) 的 `process_cloud()` 中替换空检测即可。
 
