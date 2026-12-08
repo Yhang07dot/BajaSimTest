@@ -1,0 +1,44 @@
+# Normalize line endings so the repository behaves the same on every platform.
+#
+# Background: on Windows the default `core.autocrlf=true` checks text files out
+# with CRLF. Shell scripts and Python entry points are then executed inside
+# WSL / Linux containers, where the trailing \r breaks the shebang and the
+# interpreter path, producing errors such as:
+#
+#   /usr/bin/env: 'bash\r': No such file or directory
+#   bash: ./build.sh: /bin/bash^M: bad interpreter
+#
+# Declaring `eol=lf` here overrides `core.autocrlf` and guarantees LF on
+# checkout regardless of the host OS.
+
+* text=auto eol=lf
+
+# Shell scripts must be LF or they will not run under Linux / WSL.
+*.sh          text eol=lf
+
+# Python sources (nodes, launch files, tools) must be LF for the same reason.
+*.py          text eol=lf
+*.cfg         text eol=lf
+*.yaml        text eol=lf
+*.yml         text eol=lf
+
+# ROS / Gazebo text formats: keep LF, no CRLF churn.
+*.msg         text eol=lf
+*.sdf         text eol=lf
+*.urdf        text eol=lf
+*.xacro       text eol=lf
+*.rviz        text eol=lf
+*.launch      text eol=lf
+CMakeLists.txt text eol=lf
+package.xml   text eol=lf
+
+# Binary assets: never convert, never diff as text.
+*.png         binary
+*.jpg         binary
+*.jpeg        binary
+*.gif         binary
+*.npz         binary
+*.npy         binary
+*.stl         binary
+*.dae         binary
+*.db3        binary
