@@ -96,6 +96,30 @@ def test_chain_does_not_bridge_disconnected_or_duplicate_points():
     assert 3 not in path
 
 
+def test_camera_confirmed_sparse_target_is_not_absorbed_into_boundary_chain():
+    rng = np.random.default_rng(63)
+    ground = rng.uniform([3, -10, -.46], [25, 10, -.45], (4000, 3))
+    blue = np.array([[x, 6, -.25] for x in np.arange(8, 13, .5)])
+    orange = np.array([[10.25, 6.15, -.2]])
+    class Evidence:
+        def __call__(self, centre):
+            return 1
+        def classify(self, box):
+            return ('cone', .9) if box['_height'] > .24 else ('unknown_obstacle', .5)
+    boxes, lines = perceive(np.r_[ground, blue, orange], Evidence())
+    assert len(boxes) == 1
+    assert boxes[0]['_classification'][0] == 'cone'
+    assert len(lines) == 1 and lines[0]['side'] == 1
+
+
+def test_long_low_terrain_strip_does_not_become_an_obstacle():
+    rng = np.random.default_rng(64)
+    ground = rng.uniform([3, -10, -.46], [25, 10, -.45], (4000, 3))
+    strip = np.array([[x, y, -.25] for x in np.arange(8, 11, .1) for y in (2., 2.08)])
+    boxes, _ = perceive(np.r_[ground, strip])
+    assert boxes == []
+
+
 @pytest.mark.parametrize('sign,side', [(1, 2), (-1, 1)])
 def test_boundary_retains_side_after_bending_across_vehicle_axis(sign, side):
     rng = np.random.default_rng(40)

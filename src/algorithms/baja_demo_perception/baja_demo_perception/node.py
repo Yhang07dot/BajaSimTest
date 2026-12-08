@@ -1,4 +1,4 @@
-"""ROS adapter for the geometric baseline."""
+"""ROS adapter for geometric detection and optional camera class evidence."""
 from copy import deepcopy
 from collections import deque
 
@@ -57,7 +57,8 @@ class Perception(Node):
         except TransformException:
             return None
         t, q = tf.translation, tf.rotation
-        self.get_logger().info('Using time-aligned camera colour evidence', throttle_duration_sec=30.0)
+        self.get_logger().info('Using time-aligned camera boundary and object-class evidence',
+                               throttle_duration_sec=30.0)
         return BoundaryColour(image[1], info.k, [t.x, t.y, t.z], [q.x, q.y, q.z, q.w])
 
     def on_cloud(self, cloud):
@@ -74,7 +75,8 @@ class Perception(Node):
             # Missing transforms must not become a plausible but wrongly located result.
             self.get_logger().warning(f'Skipping cloud: {exc}', throttle_duration_sec=5.0)
             return
-        boxes, lines = perceive(xyz, self.camera_hint(cloud.header.stamp) if self.use_camera else None)
+        camera = self.camera_hint(cloud.header.stamp) if self.use_camera else None
+        boxes, lines = perceive(xyz, camera)
         objects = Detection3DArray(header=header)
         boundaries = RoadBoundaryArray(header=header)
         for box in boxes:
@@ -83,8 +85,9 @@ class Perception(Node):
             detection.bbox.center.orientation.w = 1.0
             detection.bbox.size.x, detection.bbox.size.y, detection.bbox.size.z = map(float, box['size'])
             result = ObjectHypothesisWithPose()
-            result.hypothesis.class_id = 'unknown_obstacle'
-            result.hypothesis.score = 0.5
+            label, score = box.get('_classification', ('unknown_obstacle', 0.5))
+            result.hypothesis.class_id = label
+            result.hypothesis.score = score
             result.pose.pose = deepcopy(detection.bbox.center)
             detection.results.append(result)
             objects.detections.append(detection)

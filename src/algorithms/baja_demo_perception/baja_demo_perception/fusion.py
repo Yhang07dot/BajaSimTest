@@ -1,7 +1,8 @@
 """Optional colour evidence from calibrated, time-aligned sensor observations."""
 import numpy as np
 
-from .geometry import transform_xyz
+from .geometry import transform_xyz, classify_shape
+from .fixtures import classify_fixture
 
 
 def image_rgb(msg):
@@ -50,3 +51,80 @@ class BoundaryColour:
         if red.mean() >= .67:
             return 2
         return 0
+
+    def classify(self, box):
+        if box['_height'] >= 1.9:
+            fixture = classify_fixture(box,self.rgb,self.k,self.translation,self.quaternion)
+            if fixture[0] != 'unknown_obstacle':
+                return fixture
+        label = self.classify_colour(box)
+        return label if label[0] != 'unknown_obstacle' else classify_shape(box)
+
+    def classify_colour(self, box):
+        """Four-class simulation baseline from observed surface colour and height.
+
+        These materials are specific to this simulator, not a trained real-world
+        recognizer. Sample only projected lidar returns, never the whole image
+        rectangle (which may contain road or another object). Abstain outside
+        the camera, on sparse/ambiguous evidence, and on unsupported fixtures.
+        Scores describe evidence agreement, not calibrated probabilities.
+        """
+        unknown = ('unknown_obstacle', 0.5)
+        points = np.asarray(box['_points'], float)
+        points = points[np.isfinite(points).all(axis=1)]
+        if not len(points):
+            return unknown
+        camera = transform_xyz(points, self.translation, self.quaternion)
+        camera = camera[np.isfinite(camera).all(axis=1) & (camera[:, 2] > .1)]
+        if not len(camera):
+            return unknown
+        pixels = camera @ self.k.T
+        uv = np.rint(pixels[:, :2] / pixels[:, 2:3]).astype(int)
+        h, w = self.rgb.shape[:2]
+        valid = (uv[:, 0] >= 1) & (uv[:, 0] < w-1) & (uv[:, 1] >= 1) & (uv[:, 1] < h-1)
+        # Partial objects may still have useful visible surface evidence. Sparse
+        # targets are accepted only with the stronger orange-component check below.
+        if not valid.any() or valid.mean() < .2:
+            return unknown
+        uv = np.unique(uv[valid], axis=0)
+        offsets = np.array([[x, y] for x in (-1, 0, 1) for y in (-1, 0, 1)])
+        uv = np.unique((uv[:, None, :] + offsets).reshape(-1, 2), axis=0)
+        rgb = self.rgb[uv[:, 1], uv[:, 0]].astype(float)
+        r, g, b = rgb.T
+        bright = np.max(rgb, axis=1) > 25
+        # Ratios tolerate common shading, but not arbitrary materials/lighting.
+        masks = {
+            'cone': bright & (r > 1.25*g) & (g > .25*r) & (b < .25*r),
+            'box': bright & (r > 1.2*g) & (g > .25*r) & (b >= .25*r) & (b < .65*r),
+            'barrel': bright & (g > 2*r) & (g > 1.25*b) & (b > .3*g),
+            'person': bright & (b > 1.7*r) & (b > 1.25*g) & (g > .22*b),
+        }
+        votes = sorted(((float(mask.mean()), label) for label, mask in masks.items()), reverse=True)
+        agreement, label = votes[0]
+        coloured = sum(v for v,_ in votes)
+        # Neutral legs, heads and shading should not outvote consistent clothing.
+        # Conflicting coloured surfaces still require abstention.
+        required = .15 if label == 'person' else .25
+        if agreement < required or agreement/max(coloured, 1e-9) < .8:
+            return unknown
+        height = box['_height']
+        limits = {'cone': (.06, .75), 'box': (.06, 1.4),
+                  'barrel': (.06, 1.3), 'person': (.75, 2.2)}
+        if not limits[label][0] <= height <= limits[label][1]:
+            return unknown
+        if len(points) < 3:
+            if label != 'cone' or agreement < .6:
+                return unknown
+            # A lone range return is not enough to invent an obstacle. Require
+            # an independently visible connected orange region at that projection.
+            if not hasattr(self, '_orange_components'):
+                from scipy.ndimage import label as connected_labels
+                r0,g0,b0 = self.rgb.astype(float).transpose(2,0,1)
+                orange = (r0 > 25) & (r0 > 1.25*g0) & (g0 > .25*r0) & (b0 < .25*r0)
+                components, _ = connected_labels(orange)
+                self._orange_components = components, np.bincount(components.ravel())
+            components, sizes = self._orange_components
+            labels = components[uv[:,1],uv[:,0]]
+            if not any(v and sizes[v] >= 6 for v in labels):
+                return unknown
+        return label, min(.95, .5 + .45*agreement)

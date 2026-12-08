@@ -105,6 +105,66 @@ def order_chain(points, radius=1.1):
     return np.asarray(path[::-1])
 
 
+def classify_shape(box):
+    """Conservative surface-shape fallback, independent of image materials.
+
+    Tall compact vertical targets, cylindrical arcs and well sampled flat
+    faces are supported. Sparse/ambiguous clouds and tall fixtures abstain.
+    These are simulator-scale priors, not general semantic guarantees.
+    """
+    unknown = ('unknown_obstacle', .5)
+    points = np.asarray(box['_points'], float)
+    if len(points) < 6 or not np.isfinite(points).all():
+        return unknown
+    width = float(np.max(np.ptp(points[:, :2], axis=0)))
+    height, vertical = box['_height'], float(np.ptp(points[:, 2]))
+    if 1.2 <= height <= 2.2 and .2 <= width <= 1.0 and vertical >= .6:
+        return 'person', .6
+    if not (.08 <= height <= 1.15 and .28 <= width <= .9):
+        return unknown
+    xy = points[:, :2]-points[:, :2].mean(axis=0)
+    values, vectors = np.linalg.eigh(np.cov(xy.T))
+    if values[1] <= 1e-8:
+        return unknown
+    fit = np.linalg.lstsq(np.c_[2*xy, np.ones(len(xy))], (xy*xy).sum(axis=1), rcond=None)[0]
+    radius = np.sqrt(max(0., fit[2]+np.dot(fit[:2],fit[:2])))
+    residual = np.sqrt(np.mean((np.linalg.norm(xy-fit[:2],axis=1)-radius)**2))
+    # Require observed curvature; an almost straight wall can otherwise fit a
+    # large-radius circle and does not demonstrate a cylindrical surface.
+    if len(points) >= 8 and .20 <= radius <= .37 and residual < .018 and values[0]/values[1] > .02:
+        return 'barrel', .55
+    distances = np.abs(xy @ vectors[:,0])
+    if height >= .3 and vertical >= .18 and width >= .35 and np.mean(distances < .025) >= .9:
+        return 'box', .55
+    return unknown
+
+
+def inside_observed_corridor(centre, boundaries, margin=.6):
+    """Require both measured sides locally; never extrapolate through a gap."""
+    supported = set()
+    for boundary in boundaries:
+        points = np.asarray(boundary['points'])[:, :2]
+        for a,b in zip(points[:-1],points[1:]):
+            delta = b-a
+            length = np.linalg.norm(delta)
+            if length < 1e-8:
+                continue
+            t = np.dot(centre[:2]-a,delta)/(length*length)
+            if not 0 <= t <= 1:
+                continue
+            direction = delta/length
+            if direction[0] < 0:
+                direction = -direction
+            if direction[0] < .5:
+                continue  # Sideways/hairpin geometry is not a reliable corridor.
+            offset = centre[:2]-(a+t*delta)
+            cross = direction[0]*offset[1]-direction[1]*offset[0]
+            inward = -cross if boundary['side'] == 1 else cross
+            if margin < inward < 10:
+                supported.add(boundary['side'])
+    return supported == {1,2}
+
+
 def perceive(xyz, boundary_hint=None):
     """Return observed AABBs and conservative cone-chain boundary segments.
 
@@ -130,9 +190,18 @@ def perceive(xyz, boundary_hint=None):
         low, high = points.min(axis=0), points.max(axis=0)
         centre = (low+high)/2
         ground = np.dot([centre[0], centre[1], 1], plane)
-        box = {'centre': centre, 'size': np.maximum(high-low, 0.08), '_count': len(group)}
+        box = {'centre': centre, 'size': np.maximum(high-low, 0.08), '_count': len(group),
+               '_points': points, '_height': float(high[2]-ground)}
+        # Low, very long horizontal strips are terrain returns rather than a
+        # compact target. Do not apply this to tall traffic fixtures or people.
+        if box['_height'] < .6 and max(box['size'][:2]) > 1.5:
+            continue
+        label = classify_shape(box)
+        if boundary_hint is not None and hasattr(boundary_hint, 'classify'):
+            label = boundary_hint.classify(box)
+        box['_classification'] = label
         boxes.append(box)
-        if max((high-low)[:2]) < 0.40 and high[2]-ground < 0.48:
+        if max((high-low)[:2]) < 0.40 and high[2]-ground < 0.48 and label[0] != 'cone':
             cones.append((len(boxes)-1, [centre[0], centre[1], ground]))
             if boundary_hint is not None:
                 hint = boundary_hint(centre)
@@ -165,4 +234,14 @@ def perceive(xyz, boundary_hint=None):
                     continue
                 boundaries.append({'side': side, 'points': positions[segment]})
                 background.update(candidates[j][0] for j in segment)
-    return [b for i, b in enumerate(boxes) if i not in background and b['_count'] >= 3], boundaries
+    for i, box in enumerate(boxes):
+        # A compact isolated low target well inside BOTH measured edges can
+        # be distinguished from background boundary cones even outside RGB FOV.
+        # Do not use this without observed support or override coloured evidence.
+        if (i not in background and box['_classification'][0] == 'unknown_obstacle'
+                and box['_count'] >= 3 and .10 <= box['_height'] <= .55
+                and max(box['size'][:2]) < .32
+                and inside_observed_corridor(box['centre'], boundaries)):
+            box['_classification'] = ('cone', .55)
+    return [b for i, b in enumerate(boxes) if i not in background and
+            (b['_count'] >= 3 or b['_classification'][0] == 'cone')], boundaries
