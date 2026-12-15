@@ -22,7 +22,8 @@ Ubuntu 22.04 / ROS 2 Humble / Gazebo Harmonic。车辆沿固定闭环低速行�
 ## 快速运行
 
 ```bash
-cd /home/yaoh/BajaSimTest/baja_perception_sim
+git clone https://github.com/Yhang07dot/BajaSimTest.git
+cd BajaSimTest
 ./build.sh
 ./run.sh
 ```
@@ -44,6 +45,7 @@ cd /home/yaoh/BajaSimTest/baja_perception_sim
 ./run.sh --speed 2                   # 临时调速，默认上限3m/s
 ./run.sh --speed 3                   # 已完成当前场景的3m/s整圈测试
 ./run.sh --algorithm baja_algorithm_template  # 加载算法工作区模板
+./run.sh --algorithm baja_demo_perception     # 演示：三维检测 + 道路边线
 ```
 
 `--example` 是 `--algorithm baja_algorithm_template` 的快捷方式，共用一个模板实现。它只演示订阅点云和发布合法空结果，不包含识别算法。出现目标时示例召回率为0；实际算法接入时不要同时启动它，避免同话题多个发布者。
@@ -81,6 +83,55 @@ src/algorithms/
 放入包后执行 `./build.sh`，再运行 `./run.sh --algorithm <包名>`。自有包需安装 `launch/perception.launch.py`；可用模板替换，也可在另一个终端独立启动已有算法。
 
 完整说明见 [算法目录说明](src/algorithms/README.md) 和 [输入输出约定](docs/interfaces.md)。模板与 `--example` 均只演示消息，尚不包含识别模型，二者不能同时启动。
+
+## 演示：三维检测 + 道路边线
+
+`src/algorithms/baja_demo_perception/` 是一个只使用雷达和 TF 的几何基线，同时输出
+三维框和左右边线：
+
+```bash
+./build.sh
+./run.sh --headless --algorithm baja_demo_perception
+# 另一个终端
+./score.sh
+```
+
+![三维检测与边线演示](docs/images/demo_detection.gif)
+
+每帧为 `base_link` 俯视图：灰蓝点为点云，橙色框为算法输出，绿色框为真值，
+蓝/红线为算法估计的左右边线，青色三角为车辆。GIF 共 24 帧；静态大图见
+[demo_detection.png](docs/images/demo_detection.png)。
+
+主链原样运行（1.0 m/s、seed=42、点云 best-effort，934 个评分帧）：
+
+| 指标 | 数值 |
+|---|---|
+| 三维检出 P / R / F1 | 0.832 / 0.466 / **0.597** |
+| 语义分类 F1 | 0.389 |
+| 边线 P / R / F1 | 0.772 / 0.248 / **0.375** |
+| 平均中心误差 / 尺寸误差 | 0.239 m / 0.210 m |
+| 平均结果延迟 | 0.062 s |
+
+<p align="center">
+  <img src="docs/images/demo_camera.jpg" width="760" alt="前视相机">
+</p>
+
+前视相机仅用于人工查看和调试；上述检测只使用雷达，不使用图像语义。
+
+**为什么还有漏检。** 主链当前的点云是 best-effort QoS，平台和算法各自订阅同一
+话题，CPU 负载下会丢失约 20% 帧，评测把这些帧算成漏检。算法对收到的每一帧都
+发布结果；本机把点云发布/订阅改为 Reliable + depth 10 后，同一算法为 1090 帧、
+0 缺帧，三维 F1 71.4、边线 F1 47.5。这属于平台数据链路问题，建议单独提交改进。
+
+**算法概要。** 解码点云并用采集时刻 TF 转到 `base_link`；用近路高度直方图估计
+地面；取地面以上低矮回波，按邻接关系串成边界锥桶链；过滤边界附近点后对剩余点
+做水平聚类，输出三维外框；用尺寸/高度启发式分为 `person / cone / barrel / box`。
+边界锥桶不参与分类，左右边线按链输出为多条折线。
+
+**限制。** 依赖近地假设，起伏/凹坑和边界锥桶会造成误检；远处目标点数少，召回
+受 16 线雷达限制；不使用相机语义，红灯和限速牌没有专门检测；边线未做曲线拟合，
+覆盖率有限。更详细的算法说明和测试见
+[包 README](src/algorithms/baja_demo_perception/README.md)。
 
 ## 默认场景
 

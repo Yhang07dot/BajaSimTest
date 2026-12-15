@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>baja_demo_perception</name>
+  <version>0.1.0</version>
+  <description>Geometry-only demo: LiDAR 3D obstacle detection and road boundary estimation.</description>
+  <maintainer email="maintainer@example.com">Baja simulation team</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <depend>rclpy</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>vision_msgs</depend>
+  <depend>baja_sim_interfaces</depend>
+  <depend>tf2_ros</depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>
