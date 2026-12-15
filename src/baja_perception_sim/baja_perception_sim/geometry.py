@@ -172,3 +172,14 @@ def sample_polylines(lines, step):
         positions = (np.arange(n)+0.5)*arc[-1]/n
         samples.append(np.column_stack([np.interp(positions, arc, line[:, j]) for j in range(2)]))
     return np.concatenate(samples) if samples else np.empty((0, 2))
+def lap_distance(indices, sample_count, length):
+    """Forward progress on a closed sampled centreline, including seam wrap.
+
+    Assumes consecutive poses move less than half a lap; normal odometry is
+    sampled far more densely. Driving out and back does not accumulate laps.
+    """
+    indices = np.asarray(indices, dtype=float)
+    if len(indices) < 2:
+        return 0.0
+    progress = np.unwrap(indices * (2*np.pi/sample_count)) * (length/(2*np.pi))
+    return float(max(0.0, np.max(progress)-progress[0]))

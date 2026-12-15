@@ -6,6 +6,13 @@ if [[ ! -f install/setup.bash ]]; then
   exit 1
 fi
 source install/setup.bash
+# Raw 1280x720 RGB frames exceed Fast DDS's default 512KiB SHM segment.
+# Preserve explicitly supplied middleware profiles and other RMW choices.
+if [[ ${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp} == rmw_fastrtps* &&
+      ${BAJA_FASTDDS_LARGE_DATA:-1} != 0 &&
+      -z ${FASTRTPS_DEFAULT_PROFILES_FILE:-} && -z ${FASTDDS_DEFAULT_PROFILES_FILE:-} ]]; then
+  export FASTRTPS_DEFAULT_PROFILES_FILE="$PWD/src/baja_perception_sim/config/fastdds_large_data.xml"
+fi
 export ROS_LOG_DIR="$PWD/log/ros"
 export GZ_PARTITION="${GZ_PARTITION:-baja_perception}"
 mkdir -p "$ROS_LOG_DIR"

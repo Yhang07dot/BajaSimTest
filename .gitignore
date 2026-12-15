@@ -9,6 +9,7 @@ __pycache__/
 *.pyc
 *.db3
 *.mcap
+.venv/
 core
 core.*
 # Local agent instructions (retain on disk, do not commit).
