@@ -1,5 +1,6 @@
 """Small live sensor checker, no recording required."""
 import json
+import sys
 import time
 import numpy as np
 import rclpy
@@ -47,7 +48,11 @@ class Inspector(Node):
 def main(args=None):
     rclpy.init(args=args);node=Inspector()
     try:
-        while time.monotonic()-node.started<20:rclpy.spin_once(node,timeout_sec=0.2)
+        try:
+            while time.monotonic()-node.started<20:rclpy.spin_once(node,timeout_sec=0.2)
+        except KeyboardInterrupt:
+            print('Interrupted before a complete sensor sample.', file=sys.stderr)
+            return 130
         out={'counts':node.counts,**node.details}
         if node.first is not None and node.last>node.first:out['cloud_sim_hz']=(node.counts['cloud']-1)/(node.last-node.first)
         print(json.dumps(out,indent=2))
