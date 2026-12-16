@@ -10,7 +10,7 @@ import rclpy
 from geometry_msgs.msg import Point, Twist
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import PointCloud2
@@ -24,6 +24,12 @@ from .geometry import PoseHistory, points_in_box, to_local, pursuit_yaw_rate
 from .ros_utils import (seconds, pose_arrays, cloud_xyz, detection_array,
                         detection_markers, transform, boundary_markers)
 
+# Best-effort drops whole 640 kB frames under CPU load.  The evaluator matches
+# timestamps exactly and counts a missing result as a missed object, so the
+# platform uses the same reliable QoS as the point-cloud bridge.
+CLOUD_QOS = QoSProfile(depth=10, history=HistoryPolicy.KEEP_LAST,
+                       reliability=ReliabilityPolicy.RELIABLE)
+
 
 class Platform(Node):
     def __init__(self):
@@ -34,7 +40,7 @@ class Platform(Node):
         self.path=np.array(self.scene['path'])
         self.tree=cKDTree(self.path[:,:2])
         self.history=PoseHistory()
-        self.odom=None;self.queue=deque(maxlen=10);self.last_cloud=-1.
+        self.odom=None;self.queue=deque(maxlen=30);self.last_cloud=-1.
         self.cmd=self.create_publisher(Twist,'/model/test_vehicle/cmd_vel',10)
         self.tf=TransformBroadcaster(self);self.static_tf=StaticTransformBroadcaster(self)
         stamp=self.get_clock().now().to_msg()
@@ -52,7 +58,7 @@ class Platform(Node):
         self.pred_boundaries=self.create_publisher(MarkerArray,'/perception/boundary_markers',10)
         self.status=self.create_publisher(String,'/simulation/status',10)
         self.create_subscription(Odometry,'/ground_truth/odom',self.on_odom,10)
-        self.create_subscription(PointCloud2,'/sensors/lidar/points',self.on_cloud,qos_profile_sensor_data)
+        self.create_subscription(PointCloud2,'/sensors/lidar/points',self.on_cloud,CLOUD_QOS)
         self.create_subscription(Detection3DArray,'/perception/objects_3d',lambda m:self.pred_markers.publish(detection_markers(m,'predictions',(1.,0.6,0.,0.35))),10)
         self.create_subscription(RoadBoundaryArray,'/perception/road_boundaries',lambda m:self.pred_boundaries.publish(boundary_markers(m)),10)
         self.create_timer(0.05,self.control)

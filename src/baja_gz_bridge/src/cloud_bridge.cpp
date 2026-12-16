@@ -18,7 +18,11 @@ int main(int argc, char **argv)
 {
   rclcpp::init(argc, argv);
   auto node = std::make_shared<rclcpp::Node>("cloud_bridge");
-  auto pub = node->create_publisher<Cloud>("/sensors/lidar/points", rclcpp::SensorDataQoS());
+  // Reliable delivery: the evaluator matches result timestamps exactly and
+  // counts a missing result as a missed object.  Best-effort delivery drops
+  // several percent of the 640 kB clouds whenever a Python consumer stalls.
+  auto cloud_qos = rclcpp::QoS(rclcpp::KeepLast(10)).reliable();
+  auto pub = node->create_publisher<Cloud>("/sensors/lidar/points", cloud_qos);
   const std::string topic = "/sensors/lidar/scan/points";
   {
     gz::transport::Node transport;

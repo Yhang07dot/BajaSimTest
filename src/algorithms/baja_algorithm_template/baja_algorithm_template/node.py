@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import PointCloud2
 from vision_msgs.msg import Detection3DArray
 from baja_sim_interfaces.msg import RoadBoundaryArray
@@ -14,8 +14,10 @@ class Perception(Node):
         super().__init__('team_perception')
         self.objects = self.create_publisher(Detection3DArray, '/perception/objects_3d', 10)
         self.boundaries = self.create_publisher(RoadBoundaryArray, '/perception/road_boundaries', 10)
-        self.create_subscription(PointCloud2, '/sensors/lidar/points', self.on_cloud,
-                                 qos_profile_sensor_data)
+        cloud_qos = QoSProfile(depth=10, history=HistoryPolicy.KEEP_LAST,
+                               reliability=ReliabilityPolicy.RELIABLE)
+        self.create_subscription(PointCloud2, '/sensors/lidar/points',
+                                 self.on_cloud, cloud_qos)
         self.get_logger().info('Template active: replace process_cloud() with your detector; currently publishes empty results.')
 
     def process_cloud(self, cloud):

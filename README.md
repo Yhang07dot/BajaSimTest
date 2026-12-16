@@ -22,10 +22,15 @@ Ubuntu 22.04 / ROS 2 Humble / Gazebo Harmonic。车辆沿固定闭环低速行�
 ## 快速运行
 
 ```bash
-cd /home/yaoh/BajaSimTest/baja_perception_sim
+git clone https://github.com/Yhang07dot/BajaSimTest.git
+cd BajaSimTest
 ./build.sh
 ./run.sh
 ```
+
+> 构建和测试需要系统 Python 3.10（ROS 2 Humble）。如果终端里激活了 conda，先执行
+> `conda deactivate`；`./build.sh` 和 `./test.sh` 会检测并给出提示。点云桥使用
+> Reliable QoS（depth 10），避免 CPU 负载下丢帧被评测按缺帧计为漏检。
 
 启动 Gazebo 和两个 RViz2 窗口：
 
